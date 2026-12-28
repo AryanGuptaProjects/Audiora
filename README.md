@@ -65,9 +65,17 @@ The dashboard sets a 950 MB limit for saved songs and covers, leaving headroom u
 
 ## Publish app updates
 
-The `updates/` Worker serves `release.json` and signed APK files. Build and sign an APK with a higher `versionCode`, place it at `updates/public/releases/Audiora-<versionCode>.apk`, set `versionCode` in `updates/public/release.json`, and deploy the Worker. Verify both live URLs and the APK signature. The app checks the version file and shows a download prompt for a newer version. The listener approves installation on Android.
+Every distributed v3.1 APK checks `https://audiora-updates.aryangupta15096.workers.dev/release.json` when Audiora opens. The deployed `updates/` Worker reads this repository's latest published GitHub Release. If its Android `versionCode` is higher than the installed app's, Audiora shows a download prompt. The listener taps **Download**, opens the APK, and approves Android's installation prompt. Android does not silently replace an APK. The update check needs internet access and a working update service.
 
-Publish the same APK as a GitHub Release asset for repository visitors. Pushing code to GitHub does not deploy the update Worker. The checked-in `release.json` is a source template. At the time this README was written, the live update service still advertised v3.0 because the v3.1 update deployment was blocked at Cloudflare sign-in. Confirm the live version before expecting an update prompt.
+To release a code change to existing users:
+
+1. Increase `versionCode` in `android/app/build.gradle` and `android/app/src/main/AndroidManifest.xml`; also set the new `versionName`. Each release needs a larger code than 13 and than every previous release.
+2. Build and test the APK, including installation over the previous release. **Sign it with the same certificate as v3.1.** Keep the private signing key safe and outside GitHub; losing it prevents a normal in-place upgrade.
+3. Push the source to `main`. Optionally preserve a `version/X.Y` branch and `vX.Y` tag as done for earlier versions.
+4. Publish a **non-draft, non-prerelease** GitHub Release for the new tag. Upload the signed APK as `Audiora-X.Y.apk` (for tag `vX.Y`) or `Audiora-N.apk` (where `N` is its `versionCode`). Put `Android versionCode: N` on its own line in the release description. Example for a hypothetical v3.2 with code 14: `Android versionCode: 14` and asset `Audiora-3.2.apk`.
+5. Check the live `release.json` URL above: it should show `{"versionCode":N}`. Check that `https://audiora-updates.aryangupta15096.workers.dev/releases/Audiora-N.apk` leads to that GitHub asset. Open an older installed Audiora APK with internet access and confirm the prompt and in-place installation.
+
+The Worker caches GitHub's response for up to five minutes, so a new Release may take a few minutes to appear. If GitHub cannot be reached, the Worker falls back to the bundled v3.1 version file. A Git commit or source ZIP alone cannot update installed Android apps: publish a signed APK Release for each app update. Song and artwork changes in Audiora Studio are shared through the online catalog without a new APK.
 
 ## Security and privacy
 
