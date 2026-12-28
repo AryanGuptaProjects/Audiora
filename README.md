@@ -10,7 +10,7 @@ Audiora is a native Android music player with a shared online catalog. The app i
 | `studio/` | Admin dashboard, catalog API, streaming Worker, and D1 schema |
 | `updates/` | Separate Worker configuration and version file for APK updates |
 
-`main` holds the latest source, v3.1. Each earlier version has its own branch and matching tag. These are source snapshots rather than APK downloads or Google Play releases.
+`main` holds the latest source, v3.1. Each earlier version has its own branch and matching tag. Branches and tags are source snapshots. The latest installable APK is attached to the [v3.1 GitHub Release](https://github.com/AryanGuptaProjects/Audiora/releases/tag/v3.1).
 
 | Version | Branch | Main change |
 | --- | --- | --- |
@@ -20,6 +20,19 @@ Audiora is a native Android music player with a shared online catalog. The app i
 | 3.1 | `version/3.1`, `main` | Catalog reloads when the app opens, with no refresh button |
 
 Tags `v2.1`, `v2.3`, `v3.0`, and `v3.1` mark the same code milestones. Historical branches do not contain songs or APK binaries.
+
+## Install Audiora on an Android phone
+
+**[Download Audiora v3.1 APK](https://github.com/AryanGuptaProjects/Audiora/releases/download/v3.1/Audiora-3.1.apk)**
+
+1. Open the download link on your Android phone and save `Audiora-3.1.apk`.
+2. Open the APK from your browser's downloads or the Files app.
+3. If Android asks, allow that browser or Files app to install this APK. Review the prompt and approve installation.
+4. Open Audiora with an internet connection. The shared library loads when the app opens. Close and reopen it after new songs are published.
+
+If Android says the app cannot be updated, the installed copy may have a different signing certificate. Check that you are using the official release asset linked above. Back up any local likes and playlists before uninstalling an older copy, since uninstalling removes that app data. If Android reports a security warning or a crash, stop and report the exact message and your Android version. The current v3.1 APK was compiled and signed, but it has not been tested on the owner's Android 17 phone.
+
+The [Releases page](https://github.com/AryanGuptaProjects/Audiora/releases) is the place to look for future APK downloads. A source ZIP from a branch or tag is code and will not install on a phone.
 
 ## How the music reaches listeners
 
@@ -54,7 +67,7 @@ The dashboard sets a 950 MB limit for saved songs and covers, leaving headroom u
 
 The `updates/` Worker serves `release.json` and signed APK files. Build and sign an APK with a higher `versionCode`, place it at `updates/public/releases/Audiora-<versionCode>.apk`, set `versionCode` in `updates/public/release.json`, and deploy the Worker. Verify both live URLs and the APK signature. The app checks the version file and shows a download prompt for a newer version. The listener approves installation on Android.
 
-Pushing code to GitHub does not deploy it. The checked-in `release.json` is a source template. At the time this README was written, the live update service still advertised v3.0 because the v3.1 update deployment was blocked at Cloudflare sign-in. Confirm the live version before expecting an update prompt.
+Publish the same APK as a GitHub Release asset for repository visitors. Pushing code to GitHub does not deploy the update Worker. The checked-in `release.json` is a source template. At the time this README was written, the live update service still advertised v3.0 because the v3.1 update deployment was blocked at Cloudflare sign-in. Confirm the live version before expecting an update prompt.
 
 ## Security and privacy
 
