@@ -71,6 +71,49 @@ public class MainActivity extends Activity {
         }
     }
 
+    private volatile boolean checkedUpdate;
+    private long lastAttempt=-60000;
+    @Override protected void onResume(){
+        super.onResume();
+        handler.postDelayed(this::startCheck,800);
+    }
+    private void startCheck(){
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(isDestroyed()||isFinishing()||!hasWindowFocus()||now-lastAttempt<15000)return;
+        lastAttempt=now;
+        checkedUpdate=false;
+        new Thread(()->checkUpdate("https://audiora-updates.aryangupta15096.workers.dev")).start();
+    }
+    private void checkUpdate(String host){
+        if(checkedUpdate)return;
+        checkedUpdate=true;
+        try {
+            javax.net.ssl.HttpsURLConnection link=(javax.net.ssl.HttpsURLConnection)new java.net.URL(host+"/release.json").openConnection();
+            link.setConnectTimeout(4000);link.setReadTimeout(4000);link.setInstanceFollowRedirects(false);link.setUseCaches(false);
+            try {
+                if(link.getResponseCode()!=200)return;
+                byte[] data=new byte[2048];int n=0;
+                try(java.io.InputStream in=link.getInputStream()){
+                    while(n<data.length){int read=in.read(data,n,data.length-n);if(read<0)break;n+=read;}
+                }
+                if(n==data.length)return;
+                int latest=new org.json.JSONObject(new String(data,0,n,"UTF-8")).getInt("versionCode");
+                if(latest<=getSharedPreferences("updates",0).getInt("later",0)&&System.currentTimeMillis()<getSharedPreferences("updates",0).getLong("until",0))return;
+                if(latest<=getPackageManager().getPackageInfo(getPackageName(),0).versionCode)return;
+                handler.post(()->{
+                    if(isDestroyed()||isFinishing()||!hasWindowFocus()){checkedUpdate=false;return;}
+                    new AlertDialog.Builder(this).setTitle("Audiora update available")
+                        .setMessage("Download the latest APK, then open it to approve the update.")
+                        .setNegativeButton("Later",(d,w)->getSharedPreferences("updates",0).edit().putInt("later",latest).putLong("until",System.currentTimeMillis()+86400000L).apply())
+                        .setPositiveButton("Download",(dialog,which)->{
+                            try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(host+"/releases/Audiora-"+latest+".apk")));}
+                            catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"No browser available",Toast.LENGTH_LONG).show();}
+                        }).show();
+                });
+            }finally{link.disconnect();}
+        }catch(Exception ignored){checkedUpdate=false;}
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -102,7 +145,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
-        super.onWindowFocusChanged(focused);
+        super.onWindowFocusChanged(focused); if(focused)handler.postDelayed(this::startCheck,900);
         if (focused && screen != null) screen.post(this::hideSystemBars);
     }
 
