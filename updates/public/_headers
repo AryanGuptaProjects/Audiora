@@ -1,0 +1,5 @@
+/release.json
+  Cache-Control: no-store
+/releases/*.apk
+  Content-Disposition: attachment
+  Content-Type: application/vnd.android.package-archive

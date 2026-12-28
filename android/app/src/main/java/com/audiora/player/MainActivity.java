@@ -1,12 +1,8 @@
 package com.audiora.player;
 
-import android.Manifest;
 import android.widget.ImageView;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ContentUris;
-import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -17,7 +13,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -46,7 +41,6 @@ import java.util.Set;
 public class MainActivity extends Activity {
     private static final int BG = 0xff121215, PANEL = 0xff1c1c22, DARK = 0xff0a0a0c;
     private static final int GREEN = 0xff1db954, WHITE = 0xfff4f4f5, MUTED = 0xffa1a1aa;
-    private static final int PERMISSION_REQUEST = 10;
     private final ArrayList<Song> songs = new ArrayList<>();
     private final ArrayList<Long> queue = new ArrayList<>();
     private final LinkedHashMap<String, Set<Long>> playlists = new LinkedHashMap<>();
@@ -62,7 +56,7 @@ public class MainActivity extends Activity {
     private EditText searchInput;
 
     private static class Song {
-        int style;long id, duration;
+        boolean photo;int style;long id, duration;
         String title, artist, album;
         Uri uri;
         Song(long id, String title, String artist, String album, long duration, Uri uri) {
@@ -71,56 +65,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    private volatile boolean checkedUpdate;
-    private long lastAttempt=-60000;
-    @Override protected void onResume(){
-        super.onResume();
-        handler.postDelayed(this::startCheck,800);
-    }
-    private void startCheck(){
-        long now=android.os.SystemClock.elapsedRealtime();
-        if(isDestroyed()||isFinishing()||!hasWindowFocus()||now-lastAttempt<15000)return;
-        lastAttempt=now;
-        checkedUpdate=false;
-        new Thread(()->checkUpdate("https://audiora-updates.aryangupta15096.workers.dev")).start();
-    }
-    private void checkUpdate(String host){
-        if(checkedUpdate)return;
-        checkedUpdate=true;
-        try {
-            javax.net.ssl.HttpsURLConnection link=(javax.net.ssl.HttpsURLConnection)new java.net.URL(host+"/release.json").openConnection();
-            link.setConnectTimeout(4000);link.setReadTimeout(4000);link.setInstanceFollowRedirects(false);link.setUseCaches(false);
-            try {
-                if(link.getResponseCode()!=200)return;
-                byte[] data=new byte[2048];int n=0;
-                try(java.io.InputStream in=link.getInputStream()){
-                    while(n<data.length){int read=in.read(data,n,data.length-n);if(read<0)break;n+=read;}
-                }
-                if(n==data.length)return;
-                int latest=new org.json.JSONObject(new String(data,0,n,"UTF-8")).getInt("versionCode");
-                if(latest<=getSharedPreferences("updates",0).getInt("later",0)&&System.currentTimeMillis()<getSharedPreferences("updates",0).getLong("until",0))return;
-                if(latest<=getPackageManager().getPackageInfo(getPackageName(),0).versionCode)return;
-                handler.post(()->{
-                    if(isDestroyed()||isFinishing()||!hasWindowFocus()){checkedUpdate=false;return;}
-                    new AlertDialog.Builder(this).setTitle("Audiora update available")
-                        .setMessage("Download the latest APK, then open it to approve the update.")
-                        .setNegativeButton("Later",(d,w)->getSharedPreferences("updates",0).edit().putInt("later",latest).putLong("until",System.currentTimeMillis()+86400000L).apply())
-                        .setPositiveButton("Download",(dialog,which)->{
-                            try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(host+"/releases/Audiora-"+latest+".apk")));}
-                            catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"No browser available",Toast.LENGTH_LONG).show();}
-                        }).show();
-                });
-            }finally{link.disconnect();}
-        }catch(Exception ignored){checkedUpdate=false;}
-    }
-
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         loadSavedData();
         buildShell();
         screen.post(this::hideSystemBars);
-        if (hasAudioPermission()) loadSongs(); else requestAudioPermission();
         handler.postDelayed(new Runnable() {
             @Override public void run() {
                 updatePlayerBar();
@@ -145,62 +95,111 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
-        super.onWindowFocusChanged(focused); if(focused)handler.postDelayed(this::startCheck,900);
+        super.onWindowFocusChanged(focused);
         if (focused && screen != null) screen.post(this::hideSystemBars);
     }
 
-    private boolean hasAudioPermission() {
-        String permission = Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
-        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    private boolean loading;
+    private String status="Connecting to Audiora…";
+    private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    @Override protected void onStart(){
+        super.onStart();
+        loadSongs();
     }
 
-    private void requestAudioPermission() {
-        String permission = Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
-        requestPermissions(new String[]{permission}, PERMISSION_REQUEST);
-    }
-
-    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == PERMISSION_REQUEST) {
-            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) loadSongs();
-            else renderScreen();
-        }
-    }
-
-    private void loadSongs() {
-        songs.clear(); queue.clear();
-        Uri collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-        String[] columns = {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION};
-        try (Cursor cursor = getContentResolver().query(collection, columns,
-                null, null,
-                MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC")) {
-            if (cursor != null) {
-                int idCol=cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID);
-                int titleCol=cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
-                int artistCol=cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
-                int albumCol=cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
-                int durationCol=cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION);
-                while (cursor.moveToNext()) {
-                    long id=cursor.getLong(idCol);
-                    Song song=new Song(id, value(cursor.getString(titleCol), "Unknown title"),
-                        value(cursor.getString(artistCol), "Unknown artist"),
-                        value(cursor.getString(albumCol), "Unknown album"),
-                        cursor.getLong(durationCol), ContentUris.withAppendedId(collection,id));
-                    song.style=songs.size()%6;songs.add(song); queue.add(id);
+    private volatile boolean checkedUpdate;
+    private void checkUpdate(String host){
+        if(checkedUpdate)return;
+        checkedUpdate=true;
+        try {
+            javax.net.ssl.HttpsURLConnection link=(javax.net.ssl.HttpsURLConnection)new java.net.URL(host+"/release.json").openConnection();
+            link.setConnectTimeout(4000);link.setReadTimeout(4000);link.setInstanceFollowRedirects(false);link.setUseCaches(false);
+            try {
+                if(link.getResponseCode()!=200)return;
+                byte[] data=new byte[2048];int n=0;
+                try(java.io.InputStream in=link.getInputStream()){
+                    while(n<data.length){int read=in.read(data,n,data.length-n);if(read<0)break;n+=read;}
                 }
-            }
-        } catch (Exception e) {
-            Toast.makeText(this, "Could not read music on this phone", Toast.LENGTH_LONG).show();
-        }
-        renderScreen();
+                if(n==data.length)return;
+                int latest=new JSONObject(new String(data,0,n,"UTF-8")).getInt("versionCode");
+                if(latest<=getPackageManager().getPackageInfo(getPackageName(),0).versionCode)return;
+                handler.post(()->{
+                    if(isDestroyed()||isFinishing()||!hasWindowFocus()){checkedUpdate=false;return;}
+                    new AlertDialog.Builder(this).setTitle("Audiora update available")
+                        .setMessage("Download the latest APK, then open it to approve the update.")
+                        .setNegativeButton("Later",null)
+                        .setPositiveButton("Download",(dialog,which)->{
+                            try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,Uri.parse(host+"/releases/Audiora-"+latest+".apk")));}
+                            catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"No browser available",Toast.LENGTH_LONG).show();}
+                        }).show();
+                });
+            }finally{link.disconnect();}
+        }catch(Exception ignored){checkedUpdate=false;}
     }
 
-    private String value(String value, String fallback) {
-        if (value == null || value.trim().isEmpty() || value.equals("<unknown>")) return fallback;
-        return value;
+    private void loadSongs(){
+        if(loading)return;
+        loading=true;
+        status="Loading music…";
+        if(songs.isEmpty())renderScreen();
+        network.execute(()->{
+            ArrayList<Song> result=new ArrayList<>();
+            String message=null;
+            try{
+                java.util.Properties config=new java.util.Properties();
+                try(java.io.InputStream in=getAssets().open("catalog.properties")){config.load(in);}
+                String host=config.getProperty("url","").trim();
+                if(!host.matches("https://[a-z0-9-]+[.][a-z0-9-]+[.]workers[.]dev"))throw new IllegalArgumentException();
+                network.execute(()->checkUpdate("https://audiora-updates.aryangupta15096.workers.dev"));
+                int cursor=0;
+                while(!Thread.currentThread().isInterrupted()){
+                    java.net.URL url=new java.net.URL(host+"/tracks"+(cursor==0?"":"?before="+cursor));
+                    javax.net.ssl.HttpsURLConnection c=(javax.net.ssl.HttpsURLConnection)url.openConnection();
+                    c.setConnectTimeout(10000);c.setReadTimeout(15000);c.setInstanceFollowRedirects(false);
+                    c.setUseCaches(false);
+                    try{
+                        if(c.getResponseCode()!=200&&c.getResponseCode()!=206)throw new java.io.IOException();
+                        StringBuilder body=new StringBuilder();
+                        try(java.io.Reader in=new java.io.InputStreamReader(c.getInputStream(),"UTF-8")){
+                            char[] b=new char[4096];int n;
+                            while((n=in.read(b))!=-1){body.append(b,0,n);if(body.length()>1000000)throw new java.io.IOException();}
+                        }
+                        JSONArray page=new JSONArray(body.toString());
+                        if(page.length()==0)break;
+                        for(int i=0;i<page.length();i++){
+                            JSONObject t=page.getJSONObject(i);
+                            int id=t.getInt("id");
+                            if(id<=0||(cursor!=0&&id>=cursor))throw new java.io.IOException();
+                            cursor=id;
+                            Song s=new Song(id,t.getString("title"),t.getString("artist"),t.optString("album",""),1000L*t.getInt("duration_seconds"),Uri.parse(host+"/audio/"+id));
+                            s.photo=t.optInt("cover",0)>0;s.style=(id-1)%6;result.add(s);
+                        }
+                    }finally{c.disconnect();}
+                }
+            }catch(IllegalArgumentException e){message="The music library hasn’t been connected yet.";}
+            catch(Exception e){message="Couldn’t load the music library. Check your connection and try again.";}
+            final String error=message;
+            handler.post(()->{
+                if(isDestroyed())return;
+                loading=false;
+                if(error!=null){status=error;if(songs.isEmpty())renderScreen();else Toast.makeText(this,error,Toast.LENGTH_LONG).show();return;}
+                status="No music has been published yet.";
+                HashSet<Long> previous=new HashSet<>(), available=new HashSet<>();
+                for(Song s:songs)previous.add(s.id);
+                for(Song s:result)available.add(s.id);
+                queue.retainAll(available);
+                for(Song s:result)if(!previous.contains(s.id))queue.add(s.id);
+                songs.clear();songs.addAll(result);
+                if(currentSong!=null){
+                    Song fresh=findSong(currentSong.id);
+                    if(fresh==null||!fresh.uri.equals(currentSong.uri))releasePlayer();
+                    currentSong=fresh;
+                }
+                renderScreen();
+            });
+        });
     }
-
     private Typeface medium,semi,bold,display;
     private ScrollView scroll;
     private HorizontalScrollView songStrip, artistStrip;
@@ -230,7 +229,35 @@ public class MainActivity extends Activity {
     private Song selected(){return currentSong!=null?currentSong:songs.isEmpty()?null:songs.get(0);}
     private boolean playing(){return prepared&&player!=null&&player.isPlaying();}
     private int index(Song s){return s==null?0:s.style;}
-    private void art(ImageView i,Song s){i.setImageResource(glyph[index(s)]);i.setBackground(grad(12,colors[index(s)]));}
+    private final java.util.concurrent.ExecutorService pictures=java.util.concurrent.Executors.newFixedThreadPool(3);
+    private final android.util.LruCache<Long,android.graphics.Bitmap> images=new android.util.LruCache<>(32);
+    private void picture(ImageView view,Song song){
+        if(song==null||!song.photo)return;
+        view.setTag(song);
+        view.setClipToOutline(true);
+        android.graphics.Bitmap cached=images.get(song.id);
+        if(cached!=null){display(view,cached);return;}
+        pictures.execute(()->{
+            try{
+                android.graphics.Bitmap bitmap=images.get(song.id);
+                if(bitmap==null){
+                    javax.net.ssl.HttpsURLConnection link=(javax.net.ssl.HttpsURLConnection)new java.net.URL("https://audiora-studio.aryangupta15096.workers.dev/cover/"+song.id).openConnection();
+                    link.setConnectTimeout(7000);link.setReadTimeout(8000);link.setInstanceFollowRedirects(false);
+                    try(java.io.InputStream input=link.getInputStream()){
+                        android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();
+                        options.inSampleSize=2;
+                        bitmap=android.graphics.BitmapFactory.decodeStream(input,null,options);
+                        if(bitmap==null)return;
+                        images.put(song.id,bitmap);
+                    }finally{link.disconnect();}
+                }
+                final android.graphics.Bitmap result=bitmap;
+                handler.post(()->{if(!isDestroyed()&&view.getTag()==song)display(view,result);});
+            }catch(Exception ignored){}
+        });
+    }
+    private void display(ImageView v,android.graphics.Bitmap bitmap){v.clearColorFilter();v.setPadding(0,0,0,0);v.setScaleType(ImageView.ScaleType.CENTER_CROP);v.setImageBitmap(bitmap);}
+    private void art(ImageView i,Song s){picture(i,s);if(s!=null&&s.photo&&images.get(s.id)!=null){display(i,images.get(s.id));return;}i.setImageResource(glyph[index(s)]);i.setBackground(grad(12,colors[index(s)]));}
     private void buildShell(){
         medium=Typeface.createFromAsset(getAssets(),"inter500.ttf");semi=Typeface.createFromAsset(getAssets(),"inter600.ttf");
         bold=Typeface.createFromAsset(getAssets(),"inter700.ttf");display=Typeface.createFromAsset(getAssets(),"jakarta800.ttf");
@@ -253,7 +280,7 @@ public class MainActivity extends Activity {
         LinearLayout row=box(false);pad(row,16,0);shell.addView(row,lp(-1,64));
         playerArt=icon(R.drawable.song0,WHITE,12);art(playerArt,null);row.addView(playerArt,lp(44,44));
         LinearLayout names=box(true);pad(names,12,0);row.addView(names,flex());
-        playerTitle=one("Choose a song",14,WHITE,true);playerArtist=one("Music on this phone",12,MUTED,false);names.addView(playerTitle);gap(names,2);names.addView(playerArtist);
+        playerTitle=one("Choose a song",14,WHITE,true);playerArtist=one("Audiora Music",12,MUTED,false);names.addView(playerTitle);gap(names,2);names.addView(playerArtist);
         playButton=icon(R.drawable.play,Color.BLACK,10);playButton.setBackground(round(Color.WHITE,24));playButton.setContentDescription("Play or pause");playButton.setOnClickListener(v->togglePlay());row.addView(playButton,lp(40,40));
         seekBar=new SeekBar(this);pad(seekBar,0,0);seekBar.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));seekBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x26ffffff));
         GradientDrawable knob=round(Color.WHITE,6);knob.setSize(dp(12),dp(12));seekBar.setThumb(knob);seekBar.getThumb().setAlpha(0);
@@ -307,6 +334,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams l=grid?flex():lp(148,-2);if(row.getChildCount()>0)l.leftMargin=dp(14);row.addView(c,l);
         FrameLayout cover=new FrameLayout(this){protected void onMeasure(int w,int h){super.onMeasure(w,MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w),MeasureSpec.EXACTLY));}};
         cover.setBackground(grad(12,colors[index(song)]));c.addView(cover,lp(-1,126));cover.addView(icon(glyph[index(song)],0xd9ffffff,0),new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.CENTER));
+        if(song.photo){ImageView photo=new ImageView(this);cover.setClipToOutline(true);cover.addView(photo,new FrameLayout.LayoutParams(-1,-1));picture(photo,song);}
         View b=active&&playing()?bars(Color.BLACK):icon(R.drawable.play,active?Color.BLACK:Color.WHITE,8);b.setBackground(round(active?GREEN:0x99000000,20));
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(dp(32),dp(32),Gravity.BOTTOM|Gravity.RIGHT);p.rightMargin=p.bottomMargin=dp(8);cover.addView(b,p);
         gap(c,10);c.addView(one(song.title,14,active?GREEN:WHITE,true),lp(-1,20));gap(c,2);
@@ -323,8 +351,7 @@ public class MainActivity extends Activity {
     private String count(int n,String unit){return n+" "+unit+(n==1?"":"s");}
     private void renderHomeResults(){
         LinearLayout p=homeResults;p.removeAllViews();gap(p,24);
-        if(!hasAudioPermission()){empty(p,"Allow music access to show songs stored on your phone.");action(p,"Allow music access",this::requestAudioPermission);return;}
-        if(songs.isEmpty()){empty(p,"Add audio files to your phone’s Music folder to get started.");action(p,"Refresh music",this::loadSongs);return;}
+        if(songs.isEmpty()){empty(p,status);if(!loading)action(p,"Refresh music",this::loadSongs);return;}
         String q=search.trim().toLowerCase(Locale.ROOT);boolean grid=!q.isEmpty();
         ArrayList<Song> hits=new ArrayList<>();java.util.LinkedHashSet<String> artists=new java.util.LinkedHashSet<>();
         for(Song s:songs){if((s.title+" "+s.artist+" "+s.album).toLowerCase(Locale.ROOT).contains(q))hits.add(s);if(s.artist.toLowerCase(Locale.ROOT).contains(q))artists.add(s.artist);}
@@ -342,7 +369,7 @@ public class MainActivity extends Activity {
                 if(hits.contains(song))continue;
                 if(extra%3==0){row=box(false);p.addView(row,lp(-1,-2));gap(p,10);}
                 LinearLayout tile=box(true);LinearLayout.LayoutParams params=flex();if(extra%3!=0)params.leftMargin=dp(10);row.addView(tile,params);
-                ImageView a=icon(glyph[index(song)],WHITE,0);art(a,song);a.setScaleType(ImageView.ScaleType.CENTER);tile.addView(a,lp(-1,100));gap(tile,5);
+                ImageView a=icon(glyph[index(song)],WHITE,0);a.setScaleType(ImageView.ScaleType.CENTER);art(a,song);tile.addView(a,lp(-1,100));gap(tile,5);
                 tile.addView(one(song.title,12,WHITE,true));tile.addView(one(song.artist,10,MUTED,false));tile.setOnClickListener(v->playSong(song));if(++extra==6)break;
             }
             while(row.getChildCount()<3)row.addView(new View(this),flex());
@@ -399,8 +426,8 @@ public class MainActivity extends Activity {
     private TextView pill(String s){TextView t=text(s,11,GREEN,true);t.setBackground(round(0xff1b3025,20));pad(t,10,5);return t;}
     private void renderAccount(){
         TextView avatar=text("A",24,Color.BLACK,true);avatar.setGravity(Gravity.CENTER);avatar.setTypeface(display);avatar.setBackground(grad(36,GREEN,0xff22d3ee));
-        LinearLayout profile=pair(mainBody,"Audiora","On this device",avatar,64);profile.addView(pill("Offline"));gap(mainBody,12);
-        String[][] stats={{"Audio Quality","Original"},{"Crossfade Playback","Off"},{"Downloads","Local files"}};
+        LinearLayout profile=pair(mainBody,"Audiora","Shared music library",avatar,64);profile.addView(pill("Streaming"));gap(mainBody,12);
+        String[][] stats={{"Audio Quality","Original"},{"Crossfade Playback","Off"},{"Source","Audiora"}};
         for(String[] stat:stats){LinearLayout row=panel(mainBody);pad(row,16,16);row.addView(text(stat[0],14,WHITE,false),flex());row.addView(text(stat[1],12,stat==stats[0]?GREEN:MUTED,true));row.setOnClickListener(v->showInfo());}
     }
     private LinearLayout songRow(LinearLayout parent,Song song,boolean queued){
@@ -434,7 +461,7 @@ public class MainActivity extends Activity {
 
     private void showInfo() {
         new AlertDialog.Builder(this).setTitle("Audiora")
-            .setMessage("Native Android music player. Audio stays in your phone's storage. Playlists and likes are saved privately by the app. No network permission is used.")
+            .setMessage("Native Android music player. Music streams from Cloudflare. Likes and playlists stay on this device.")
             .setPositiveButton("OK",null).show();
     }
 
@@ -482,15 +509,15 @@ public class MainActivity extends Activity {
             next.setAudioAttributes(new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
-            next.setDataSource(this,song.uri);
+            next.setDataSource(song.uri.toString());
             next.setOnPreparedListener(mp->{
                 if (player!=mp) return;
                 prepared=true;mp.start();renderScreen();
             });
             next.setOnCompletionListener(mp->playNext());
             next.setOnErrorListener((mp,what,extra)->{
-                Toast.makeText(this,"Cannot play this audio file",Toast.LENGTH_LONG).show();
-                if (player==mp) {player=null;prepared=false;mp.release();}
+                Toast.makeText(this,"Stream unavailable. Check your connection.",Toast.LENGTH_LONG).show();
+                if (player==mp) {player=null;prepared=false;mp.release();renderScreen();}
                 return true;
             });
             next.prepareAsync();
@@ -504,7 +531,7 @@ public class MainActivity extends Activity {
     private void togglePlay() {
         if (currentSong==null) {
             if (!songs.isEmpty()) playSong(songs.get(0));
-            else Toast.makeText(this,"No music found on this phone",Toast.LENGTH_SHORT).show();
+            else Toast.makeText(this,"Choose a published track",Toast.LENGTH_SHORT).show();
             return;
         }
         if (player==null) {playSong(currentSong);return;}
@@ -530,7 +557,7 @@ public class MainActivity extends Activity {
         if (playerTitle==null) return;
         Song sel=selected();
         if(playerArt.getTag()!=sel){playerArt.setTag(sel);art(playerArt,sel);}
-        playerTitle.setText(sel==null?"Choose a song":sel.title);playerArtist.setText(sel==null?"Music on this phone":sel.artist);
+        playerTitle.setText(sel==null?"Choose a song":sel.title);playerArtist.setText(sel==null?"Audiora Music":sel.artist);
         playButton.setImageResource(playing()?R.drawable.pause:R.drawable.play);
         if (!seeking) {
             int max=currentSong==null?1000:(int)Math.min(Integer.MAX_VALUE,Math.max(1,currentSong.duration));
@@ -543,7 +570,7 @@ public class MainActivity extends Activity {
 
     private void loadSavedData() {
         try {
-            JSONObject data=new JSONObject(getPreferences(MODE_PRIVATE).getString("library","{}"));
+            JSONObject data=new JSONObject(getPreferences(MODE_PRIVATE).getString("streaming_library","{}"));
             JSONArray likes=data.optJSONArray("liked");
             if (likes!=null) for(int i=0;i<likes.length();i++)liked.add(likes.optLong(i));
             JSONObject stored=data.optJSONObject("playlists");
@@ -569,7 +596,7 @@ public class MainActivity extends Activity {
                 stored.put(name,ids);
             }
             data.put("playlists",stored);
-            getPreferences(MODE_PRIVATE).edit().putString("library",data.toString()).apply();
+            getPreferences(MODE_PRIVATE).edit().putString("streaming_library",data.toString()).apply();
         } catch(Exception ignored) {}
     }
 
@@ -605,5 +632,5 @@ public class MainActivity extends Activity {
     private int colorFor(long id){int[] palette={0xff126f50,0xff7043a1,0xffb56829,0xff265da4,0xffb44765,0xff317f7c};return palette[(int)Math.floorMod(id,palette.length)];}
     private String initials(String name){String[] p=name.trim().split("\\s+");return p.length>1?(p[0].substring(0,1)+p[1].substring(0,1)).toUpperCase(Locale.ROOT):name.substring(0,Math.min(2,name.length())).toUpperCase(Locale.ROOT);}
     private String duration(long millis){long sec=millis/1000;return String.format(Locale.ROOT,"%d:%02d",sec/60,sec%60);}
-    @Override protected void onDestroy(){releasePlayer();handler.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override protected void onDestroy(){pictures.shutdownNow();network.shutdownNow();releasePlayer();handler.removeCallbacksAndMessages(null);super.onDestroy();}
 }
