@@ -1,3 +1,4 @@
+import {accounts,stats} from './accounts.js'
 const unit=1048576, cap=950000000
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store'}})
 const fail=(msg,status=400)=>json({error:msg},status)
@@ -5,10 +6,12 @@ export default {async fetch(req,env){
 try{
 const u=new URL(req.url),p=u.pathname,db=env.DB,k=env.MUSIC
 const sql=(q,...a)=>db.prepare(q).bind(...a)
+if(p.startsWith('/auth/'))return await accounts(req,env)
 if(p.startsWith('/admin/')){
  const token=req.headers.get('Authorization')||''
  const enc=new TextEncoder(),a=enc.encode(token),b=enc.encode('Bearer '+env.ADMIN)
  if(!env.ADMIN||a.length!==b.length||!crypto.subtle.timingSafeEqual(a,b))return fail('Check your admin key',401)
+ if(p==='/admin/stats')return json(await stats(db))
  if(p==='/admin/list')return json((await sql('SELECT * FROM library ORDER BY id DESC').all()).results)
  if(req.method!=='POST')return fail('POST required',405)
  if(p==='/admin/start')return json({asset:crypto.randomUUID()})

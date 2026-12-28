@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.audiora.player",
+      "sha256_cert_fingerprints": [
+        "B5:AF:56:3B:01:FD:82:16:00:F8:B0:70:51:6B:18:99:16:18:14:94:17:0E:6B:CD:17:55:1A:2D:AB:83:70:8C"
+      ]
+    }
+  }
+]

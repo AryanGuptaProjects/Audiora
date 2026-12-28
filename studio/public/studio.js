@@ -28,6 +28,8 @@ function draw(){
  if(!list.children.length)list.textContent=rows.length?'No matching songs':'Your first song will appear here.'
 }
 async function refresh(){
+ const stats=await api('stats');$('statistics').textContent=stats.total+' accounts · '+stats.today+' active today (UTC) · '+stats.week+' in 7 days · '+stats.month+' in 30 days'
+ $('daily').replaceChildren(...stats.days.map(({day,active})=>{const tr=document.createElement('tr');for(const value of [day,active])tr.insertCell().textContent=value;return tr}))
  rows=await api('list');used=rows.reduce((v,t)=>v+t.bytes+t.cover,0)
  $('meter').value=used;$('used').textContent=(used/1e6).toFixed(1)+' MB of 950 MB for saved songs'
  $('count').textContent='Library · '+rows.length;draw()

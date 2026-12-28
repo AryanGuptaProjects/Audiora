@@ -9,5 +9,5 @@
 <label>Song title<input id="title" maxlength="150" required></label><label>Artist<input id="artist" maxlength="150" required></label><label>Album<input id="album" maxlength="150"></label>
 <p id="notice">Published songs are available to all listeners and anyone with the file link.</p>
 <button class="primary" id="save">Publish song</button><div id="actions" hidden><button type="button" id="hide"></button> <button type="button" id="remove">Delete</button> <button type="button" id="cancel">Cancel</button></div></form>
-<section><h2 id="count">Library</h2><small id="used"></small><progress id="meter" max="950000000"></progress><input id="search" placeholder="Search songs or artists" aria-label="Search library"><audio id="player" controls hidden></audio><div id="list"></div></section></main>
+<section><h2>Listener activity</h2><p id="statistics"></p><details><summary>Daily listeners for the last 30 days</summary><table><thead><tr><th>Day (UTC)</th><th>Active listeners</th></tr></thead><tbody id="daily"></tbody></table></details><h2 id="count">Library</h2><small id="used"></small><progress id="meter" max="950000000"></progress><input id="search" placeholder="Search songs or artists" aria-label="Search library"><audio id="player" controls hidden></audio><div id="list"></div></section></main>
 <script type="module" src="/studio.js"></script></html>

@@ -105,9 +105,27 @@ public class MainActivity extends Activity {
 
     @Override protected void onStart(){
         super.onStart();
+        activityCheck.run();
         loadSongs();
     }
 
+    private void leaveAccount(){
+        AccountActivity.prefs(this).edit().clear().commit();
+        startActivity(new android.content.Intent(this,AccountActivity.class));
+        finish();
+    }
+    private final Runnable activityCheck=new Runnable(){
+        public void run(){
+            String token=AccountActivity.prefs(MainActivity.this).getString("session","");
+            network.execute(()->{
+                try {AccountActivity.request("me",token);}
+                catch(SecurityException e){runOnUiThread(()->{if(!isFinishing())leaveAccount();});}
+                catch(Exception ignored){}
+            });
+            handler.postDelayed(this,3600000);
+        }
+    };
+    @Override protected void onStop(){handler.removeCallbacks(activityCheck);super.onStop();}
     private volatile boolean checkedUpdate;
     private void checkUpdate(String host){
         if(checkedUpdate)return;
@@ -424,10 +442,33 @@ public class MainActivity extends Activity {
     }
     private TextView pill(String s){TextView t=text(s,11,GREEN,true);t.setBackground(round(0xff1b3025,20));pad(t,10,5);return t;}
     private void renderAccount(){
-        TextView avatar=text("A",24,Color.BLACK,true);avatar.setGravity(Gravity.CENTER);avatar.setTypeface(display);avatar.setBackground(grad(36,GREEN,0xff22d3ee));
-        LinearLayout profile=pair(mainBody,"Audiora","Shared music library",avatar,64);profile.addView(pill("Streaming"));gap(mainBody,12);
-        String[][] stats={{"Audio Quality","Original"},{"Crossfade Playback","Off"},{"Source","Audiora"}};
-        for(String[] stat:stats){LinearLayout row=panel(mainBody);pad(row,16,16);row.addView(text(stat[0],14,WHITE,false),flex());row.addView(text(stat[1],12,stat==stats[0]?GREEN:MUTED,true));row.setOnClickListener(v->showInfo());}
+        android.content.SharedPreferences account=AccountActivity.prefs(this);
+        String name=account.getString("name","Listener");
+        FrameLayout avatar=new FrameLayout(this);
+        TextView initial=text(name.isEmpty()?"♪":name.substring(0,1),24,Color.BLACK,true);
+        initial.setGravity(Gravity.CENTER);initial.setBackground(round(GREEN,32));avatar.addView(initial);
+        pair(mainBody,name,"Google account",avatar,64);
+        String photo=account.getString("photo","");
+        Uri photoUri=Uri.parse(photo);
+        if ("https".equals(photoUri.getScheme()) && photoUri.getHost()!=null && photoUri.getHost().endsWith(".googleusercontent.com")) {
+            pictures.execute(()->{
+                try {
+                    java.net.URLConnection conn=new java.net.URL(photo).openConnection();
+                    conn.setConnectTimeout(5000);conn.setReadTimeout(5000);
+                    try(java.io.InputStream input=conn.getInputStream()){
+                        android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeStream(input);
+                        if(bitmap!=null)runOnUiThread(()->{ImageView image=new ImageView(this);image.setImageBitmap(bitmap);avatar.addView(image);});
+                    }
+                }catch(Exception ignored){}
+            });
+        }
+        Button logout=new Button(this);logout.setText("Sign out");mainBody.addView(logout);
+        logout.setOnClickListener(v->{logout.setEnabled(false);network.execute(()->{
+            try {
+                AccountActivity.request("logout",account.getString("session",""));
+                runOnUiThread(()->leaveAccount());
+            }catch(Exception e){runOnUiThread(()->{logout.setEnabled(true);Toast.makeText(this,"Connect to the internet and try again.",Toast.LENGTH_SHORT).show();});}
+        });});
     }
     private LinearLayout songRow(LinearLayout parent,Song song,boolean queued){
         boolean now=tab.equals("Queue")&&!queued;LinearLayout row=panel(parent);pad(row,now?14:10,now?14:10);
@@ -567,9 +608,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    private android.content.SharedPreferences libraryPreferences(){
+        String subject=AccountActivity.prefs(this).getString("subject","");
+        android.content.SharedPreferences scoped=getSharedPreferences("library_"+subject,MODE_PRIVATE);
+        android.content.SharedPreferences legacy=getPreferences(MODE_PRIVATE);
+        if(!subject.isEmpty() && legacy.contains("streaming_library") && !scoped.contains("streaming_library")){
+            if(scoped.edit().putString("streaming_library",legacy.getString("streaming_library","{}")).commit())
+                legacy.edit().remove("streaming_library").commit();
+        }
+        return scoped;
+    }
     private void loadSavedData() {
         try {
-            JSONObject data=new JSONObject(getPreferences(MODE_PRIVATE).getString("streaming_library","{}"));
+            JSONObject data=new JSONObject(libraryPreferences().getString("streaming_library","{}"));
             JSONArray likes=data.optJSONArray("liked");
             if (likes!=null) for(int i=0;i<likes.length();i++)liked.add(likes.optLong(i));
             JSONObject stored=data.optJSONObject("playlists");
@@ -595,7 +646,7 @@ public class MainActivity extends Activity {
                 stored.put(name,ids);
             }
             data.put("playlists",stored);
-            getPreferences(MODE_PRIVATE).edit().putString("streaming_library",data.toString()).apply();
+            libraryPreferences().edit().putString("streaming_library",data.toString()).apply();
         } catch(Exception ignored) {}
     }
 
