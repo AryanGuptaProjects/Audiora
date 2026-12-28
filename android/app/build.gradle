@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.audiora.player'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.audiora.player'
+        minSdk 23
+        targetSdk 36
+        versionCode 9
+        versionName '2.1'
+    }
+}

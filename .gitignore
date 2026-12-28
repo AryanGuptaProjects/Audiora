@@ -1,0 +1,18 @@
+# Private music, secrets and local state
+*.mp3
+*.mp4
+*.apk
+*.aab
+*Admin-Key*
+*.keystore
+*.jks
+.env*
+.dev.vars*
+.wrangler/
+node_modules/
+build/
+.gradle/
+local.properties
+.DS_Store
+outputs/
+salvage/
