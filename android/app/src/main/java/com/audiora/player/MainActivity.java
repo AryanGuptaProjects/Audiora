@@ -351,7 +351,7 @@ public class MainActivity extends Activity {
     private String count(int n,String unit){return n+" "+unit+(n==1?"":"s");}
     private void renderHomeResults(){
         LinearLayout p=homeResults;p.removeAllViews();gap(p,24);
-        if(songs.isEmpty()){empty(p,status);if(!loading)action(p,"Refresh music",this::loadSongs);return;}
+        if(songs.isEmpty()){empty(p,status);return;}
         String q=search.trim().toLowerCase(Locale.ROOT);boolean grid=!q.isEmpty();
         ArrayList<Song> hits=new ArrayList<>();java.util.LinkedHashSet<String> artists=new java.util.LinkedHashSet<>();
         for(Song s:songs){if((s.title+" "+s.artist+" "+s.album).toLowerCase(Locale.ROOT).contains(q))hits.add(s);if(s.artist.toLowerCase(Locale.ROOT).contains(q))artists.add(s.artist);}
@@ -411,7 +411,6 @@ public class MainActivity extends Activity {
             LinearLayout row=pair(mainBody,name,"Playlist • Private • "+count(playlists.get(name).size(),"song"),cover,48);
             row.addView(pill("Private"));row.setOnClickListener(v->showMembers(name,playlists.get(name)));row.setOnLongClickListener(v->{confirmDeletePlaylist(name);return true;});
         }
-        action(mainBody,"Refresh music",this::loadSongs);
     }
     private void form(LinearLayout add){
         int at=mainBody.indexOfChild(add);mainBody.removeView(add);LinearLayout f=box(true);pad(f,16,16);f.setBackground(edge(PANEL,0x551db954,16));mainBody.addView(f,at,lp(-1,-2));
